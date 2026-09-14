@@ -1,0 +1,81 @@
+name: geo-osiris-mcp
+
+services:
+  # Stdio development/test container (Phase 6C behaviour, unchanged).
+  # Hermes attaches a fresh stdio MCP process via `docker exec -i`.
+  geo-osiris-mcp:
+    image: geo-osiris-mcp:0.1.0
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: geo-osiris-mcp
+    restart: unless-stopped
+    command: ["sleep", "infinity"]
+    environment:
+      # Internal Docker DNS only. Geo API publishes no host port.
+      GEO_API_URL: http://geo-api:8000
+      # Supplied from the deployment env file; never committed or logged.
+      # This trusted local-development shim preserves the existing stdio mode.
+      # The HTTP services below retain strict per-service backend isolation.
+      GEO_READ_TOKEN: ${GEO_READ_TOKEN:?GEO_READ_TOKEN is required}
+      GEO_STAGE_TOKEN: ${GEO_STAGE_TOKEN:?GEO_STAGE_TOKEN is required}
+    networks:
+      - osiris-staging
+
+  # Read-only MCP over Streamable HTTP. Holds only GEO_READ_TOKEN.
+  geo-osiris-mcp-read:
+    image: geo-osiris-mcp:0.1.0
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: geo-osiris-mcp-read
+    restart: unless-stopped
+    command: ["python", "-m", "geo_osiris_mcp.server"]
+    environment:
+      GEO_API_URL: http://geo-api:8000
+      GEO_HUB_MCP_MODE: read
+      GEO_READ_TOKEN: ${GEO_READ_TOKEN:?GEO_READ_TOKEN is required}
+      GEO_MCP_TRANSPORT: http
+      GEO_MCP_HOST: 0.0.0.0
+      GEO_MCP_PORT: "8765"
+      GEO_MCP_PATH: /mcp
+      GEO_MCP_ALLOWED_HOSTS: ${GEO_MCP_READ_ALLOWED_HOSTS:-127.0.0.1:8765}
+      # Hash-only client credentials (see deploy/client-tokens.example.json).
+      GEO_MCP_CLIENT_TOKENS_FILE: /run/secrets/mcp-client-tokens.json
+    volumes:
+      - ./client-tokens.json:/run/secrets/mcp-client-tokens.json:ro
+    ports:
+      - "127.0.0.1:8765:8765"
+    networks:
+      - osiris-staging
+
+  # Staging MCP over Streamable HTTP. Holds only GEO_STAGE_TOKEN.
+  geo-osiris-mcp-stage:
+    image: geo-osiris-mcp:0.1.0
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: geo-osiris-mcp-stage
+    restart: unless-stopped
+    command: ["python", "-m", "geo_osiris_mcp.server"]
+    environment:
+      GEO_API_URL: http://geo-api:8000
+      GEO_HUB_MCP_MODE: staging
+      GEO_STAGE_TOKEN: ${GEO_STAGE_TOKEN:?GEO_STAGE_TOKEN is required}
+      GEO_MCP_TRANSPORT: http
+      GEO_MCP_HOST: 0.0.0.0
+      GEO_MCP_PORT: "8766"
+      GEO_MCP_PATH: /mcp
+      GEO_MCP_ALLOWED_HOSTS: ${GEO_MCP_STAGE_ALLOWED_HOSTS:-127.0.0.1:8766}
+      GEO_MCP_CLIENT_TOKENS_FILE: /run/secrets/mcp-client-tokens.json
+    volumes:
+      - ./client-tokens.json:/run/secrets/mcp-client-tokens.json:ro
+    ports:
+      - "127.0.0.1:8766:8766"
+    networks:
+      - osiris-staging
+
+networks:
+  osiris-staging:
+    external: true
+    name: osiris-staging_osiris-staging

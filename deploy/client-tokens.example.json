@@ -1,0 +1,7 @@
+{
+  "_comment": "Copy to deploy/client-tokens.json (gitignored). Values are SHA-256 hashes of client bearer tokens; plaintext tokens must never be stored here. Generate a token with: python -c \"import secrets,hashlib;t=secrets.token_urlsafe(32);print(t);print(hashlib.sha256(t.encode()).hexdigest())\"",
+  "hermes-zima-read": {"sha256": "0000000000000000000000000000000000000000000000000000000000000000", "scopes": ["read"]},
+  "hermes-mac-read": {"sha256": "0000000000000000000000000000000000000000000000000000000000000000", "scopes": ["read"]},
+  "hermes-zima-stage": {"sha256": "0000000000000000000000000000000000000000000000000000000000000000", "scopes": ["stage"]},
+  "hermes-mac-stage": {"sha256": "0000000000000000000000000000000000000000000000000000000000000000", "scopes": ["stage"]}
+}

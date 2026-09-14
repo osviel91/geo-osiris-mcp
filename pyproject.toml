@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "geo-osiris-mcp"
+version = "0.1.0"
+description = "Agent-facing MCP adapter over the OSIRIS Geo Hub admin API"
+requires-python = ">=3.12"
+dependencies = [
+  "fastmcp==3.4.4",
+  "httpx==0.28.1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==8.3.5",
+  "ruff==0.11.2",
+]
+
+[project.scripts]
+geo-osiris-mcp = "geo_osiris_mcp.server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
