@@ -3,6 +3,9 @@ name: Publish MCP image
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - deploy/compose.production.yml
+      - .github/workflows/publish.yml
 
 permissions:
   contents: read
