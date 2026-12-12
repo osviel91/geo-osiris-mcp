@@ -4,9 +4,10 @@ import logging
 import sys
 
 from fastmcp import FastMCP
+from fastmcp.server.auth import TokenVerifier
 
 from geo_osiris_mcp import __version__
-from geo_osiris_mcp.auth import HashedTokenVerifier
+from geo_osiris_mcp.auth import ApiTokenVerifier, HashedTokenVerifier
 from geo_osiris_mcp.client import GeoHubClient
 from geo_osiris_mcp.config import Config, ConfigError, load_config
 from geo_osiris_mcp.errors import GeoHubError
@@ -25,7 +26,7 @@ INSTRUCTIONS = (
 
 def create_server(config: Config, *, client: GeoHubClient | None = None) -> FastMCP:
     client = client or GeoHubClient(config)
-    auth = _build_auth(config) if config.is_http else None
+    auth = _build_auth(config, client) if config.is_http else None
     mcp = FastMCP(
         "geo-osiris-mcp",
         instructions=INSTRUCTIONS,
@@ -50,7 +51,13 @@ def create_server(config: Config, *, client: GeoHubClient | None = None) -> Fast
     return mcp
 
 
-def _build_auth(config: Config) -> HashedTokenVerifier:
+def _build_auth(config: Config, client: GeoHubClient) -> TokenVerifier:
+    if config.auth_backend == "api":
+        return ApiTokenVerifier(
+            client,
+            required_scope=config.required_scope,
+            mode=config.mode,
+        )
     return HashedTokenVerifier(
         config.client_tokens,
         required_scope=config.required_scope,

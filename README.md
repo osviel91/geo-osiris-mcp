@@ -28,9 +28,39 @@ approve, publish, commit, archive, delete, cancel, or source sync.
 | `GEO_MCP_HOST`, `GEO_MCP_PORT` | HTTP only | — | Listener bind address and port |
 | `GEO_MCP_PATH` | no | `/mcp` | Streamable HTTP path |
 | `GEO_MCP_ALLOWED_HOSTS` | HTTP only | — | Exact allowed Host headers, comma-separated |
-| `GEO_MCP_CLIENT_TOKENS_FILE` | HTTP only | — | Read-only JSON file containing client-token SHA-256 hashes |
+| `GEO_MCP_AUTH_BACKEND` | no | `api` | `api` (verify against the Geo API credential store) or `static` (local SHA-256 hashes) |
+| `GEO_MCP_CLIENT_TOKENS_FILE` | static HTTP only | — | Read-only JSON file containing client-token SHA-256 hashes |
 
 See `.env.example`. Unknown or empty `GEO_HUB_MCP_MODE` fails closed (exit 2).
+
+### Client auth backend
+
+HTTP clients authenticate with their own MCP bearer token, never a backend
+token. Two verifiers exist:
+
+- **`api`** (default): the server hashes the presented token with SHA-256 and
+  asks the Geo API (`POST /api/v1/mcp-auth/verify`) whether that hash is active.
+  Credentials are created and revoked by an admin in the Geo API, so revocation
+  is dynamic — no redeploy or restart. The read and staging services are
+  isolated by mode and exact scope. This backend requires the Geo API to be
+  reachable and the backend token to carry the `geo.read` scope. Before enabling
+  it, deploy an API release that contains `POST /api/v1/mcp-auth/verify` and apply
+  Geo API Alembic revision `20261212_01` that creates `mcp_credentials`. An
+  unavailable or incompatible verifier fails closed and rejects all clients.
+  Existing production manifests must also set `GEO_MCP_AUTH_BACKEND=api` and
+  remove static client-token file mounts for both HTTP services while retaining
+  their separate read/staging backend tokens. The paired Geo Hub Admin release
+  provides one-time create and revoke actions; the raw credential is displayed
+  only in the creation response and is never available in later lists.
+- **`static`** (backward compatible): the server compares the token hash against
+  a local `GEO_MCP_CLIENT_TOKENS_FILE`/`GEO_MCP_CLIENT_TOKENS` JSON object, as in
+  earlier releases. Revocation means editing the file and restarting the
+  service.
+
+`GEO_MCP_AUTH_BACKEND` defaults to `static` only when a legacy
+`GEO_MCP_CLIENT_TOKENS` or `GEO_MCP_CLIENT_TOKENS_FILE` value is present;
+otherwise it defaults to `api`. Setting `GEO_MCP_AUTH_BACKEND=api` while a
+legacy client-token value is still configured aborts startup.
 
 ## Install and run
 
@@ -42,17 +72,24 @@ GEO_API_URL=http://localhost:8000 GEO_READ_TOKEN=... geo-osiris-mcp
 ```
 
 `stdio` remains the default for local development and the existing Docker-exec
-workflow. HTTP mode requires an exact host allowlist and hashed client
-credentials. Generate a client token outside the container, give its plaintext
-only to one Hermes host, and put only its SHA-256 in `deploy/client-tokens.json`:
+workflow. HTTP mode requires an exact host allowlist and client credentials.
+
+With the default `api` backend, an admin creates each one-time credential in the
+Geo API credential store and delivers the plaintext to exactly one Hermes host.
+That host presents the bearer token to MCP, which hashes it in-process; only the
+SHA-256 hash is sent to Geo API, and the raw token is never persisted or logged.
+Revocation is immediate and needs no restart. To generate a throwaway local
+value for testing:
 
 ```sh
 python -c 'import hashlib,secrets;t=secrets.token_urlsafe(32);print(t);print(hashlib.sha256(t.encode()).hexdigest())'
 ```
 
-`deploy/client-tokens.json` is gitignored. Hermes-Zima and Hermes-Mac must use
-separate credentials; do not place them in profile text, source control, or
-container environment variables.
+The explicit `static` backend keeps the earlier local-file flow: put only the
+SHA-256 in `deploy/client-tokens.json` (gitignored) and set
+`GEO_MCP_AUTH_BACKEND=static`. Hermes-Zima and Hermes-Mac must use separate
+credentials; do not place them in profile text, source control, or container
+environment variables.
 
 ## Tools
 
@@ -103,7 +140,10 @@ two server-fixed HTTP services for staging validation:
 - `geo-osiris-mcp-stage`: staging mode, `GEO_STAGE_TOKEN` only,
   `127.0.0.1:8766/mcp`.
 
-Both HTTP services read the same hash-only `deploy/client-tokens.json` file.
+Both HTTP services use the `api` client-auth backend (`GEO_MCP_AUTH_BACKEND=api`)
+and carry no local client-token file: each presented token is hashed and
+verified against the Geo API credential store, which the admin keeps up to date.
+The two backend credentials (each with `geo.read`) stay isolated per service.
 Clients cannot choose the mode, and neither service receives approval,
 publication, admin, database, Docker-socket, or host-filesystem credentials.
 The stdio container is a trusted local-development compatibility shim and holds

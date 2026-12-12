@@ -1,8 +1,10 @@
 import asyncio
 import hashlib
+import json
 
 import httpx
 
+from geo_osiris_mcp.client import GeoHubClient
 from geo_osiris_mcp.config import ClientCredential, Config
 from geo_osiris_mcp.server import create_server
 
@@ -99,3 +101,54 @@ def test_stage_service_rejects_read_only_client():
 def test_stage_service_accepts_stage_client():
     app = _app(_config("staging", "backend", [_credential("c", "tok", ["stage"])]))
     assert _status(app, "tok") in (200, 202)
+
+
+def _api_handler(request: httpx.Request) -> httpx.Response:
+    body = json.loads(request.content)
+    if body.get("token_hash") == hashlib.sha256(b"tok").hexdigest():
+        return httpx.Response(
+            200,
+            json={
+                "active": True,
+                "client_id": "c",
+                "mode": "read",
+                "scopes": ["read"],
+            },
+        )
+    return httpx.Response(200, json={"active": False})
+
+
+def _api_app():
+    config = Config(
+        geo_api_url="http://geo.test",
+        backend_token="backend",
+        mode="read",
+        transport="http",
+        host="127.0.0.1",
+        port=8765,
+        path="/mcp",
+        allowed_hosts=("127.0.0.1:8765",),
+        auth_backend="api",
+    )
+    client = GeoHubClient(config, transport=httpx.MockTransport(_api_handler))
+    return _app_with(config, client)
+
+
+def _app_with(config: Config, client):
+    return create_server(config, client=client).http_app(
+        host_origin_protection=True,
+        allowed_hosts=list(config.allowed_hosts),
+        allowed_origins=[],
+    )
+
+
+def test_api_backend_accepts_valid_token():
+    assert _status(_api_app(), "tok") in (200, 202)
+
+
+def test_api_backend_rejects_unknown_token():
+    assert _status(_api_app(), "nope") == 401
+
+
+def test_api_backend_rejects_missing_token():
+    assert _status(_api_app(), None) == 401
