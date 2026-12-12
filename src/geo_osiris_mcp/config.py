@@ -13,6 +13,7 @@ DEFAULT_TRANSPORT = "stdio"
 DEFAULT_PATH = "/mcp"
 
 VALID_SCOPES = frozenset({"read", "stage"})
+VALID_AUTH_BACKENDS = frozenset({"api", "static"})
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
@@ -39,6 +40,7 @@ class Config:
     port: int | None = None
     path: str = DEFAULT_PATH
     allowed_hosts: tuple[str, ...] = ()
+    auth_backend: str = "static"
     client_tokens: tuple[ClientCredential, ...] = field(default=())
 
     @property
@@ -96,6 +98,7 @@ def load_config(environ: dict[str, str] | None = None) -> Config:
     port: int | None = None
     path = DEFAULT_PATH
     allowed_hosts: tuple[str, ...] = ()
+    auth_backend = "static"
     client_tokens: tuple[ClientCredential, ...] = ()
 
     if transport == "http":
@@ -126,7 +129,9 @@ def load_config(environ: dict[str, str] | None = None) -> Config:
                 "GEO_MCP_ALLOWED_HOSTS is required when GEO_MCP_TRANSPORT=http"
             )
 
-        client_tokens = _load_client_tokens(env)
+        auth_backend = _resolve_auth_backend(env)
+        if auth_backend == "static":
+            client_tokens = _load_client_tokens(env)
 
     return Config(
         geo_api_url=geo_api_url.rstrip("/"),
@@ -137,8 +142,37 @@ def load_config(environ: dict[str, str] | None = None) -> Config:
         port=port,
         path=path,
         allowed_hosts=allowed_hosts,
+        auth_backend=auth_backend,
         client_tokens=client_tokens,
     )
+
+
+def _resolve_auth_backend(env: dict[str, str]) -> str:
+    """Resolve the HTTP client-auth backend (api|static) with legacy inference.
+
+    Explicit ``GEO_MCP_AUTH_BACKEND=api`` fails startup if the legacy static
+    client-token config is still present, so a half-migrated service can never
+    silently fall back to static hashes.
+    """
+    raw = (env.get("GEO_MCP_AUTH_BACKEND") or "").strip().lower()
+    legacy_configured = bool(
+        (env.get("GEO_MCP_CLIENT_TOKENS") or "").strip()
+        or (env.get("GEO_MCP_CLIENT_TOKENS_FILE") or "").strip()
+    )
+    if not raw:
+        return "static" if legacy_configured else "api"
+    if raw not in VALID_AUTH_BACKENDS:
+        raise ConfigError(
+            f"Unknown GEO_MCP_AUTH_BACKEND {raw!r}; "
+            f"expected one of {sorted(VALID_AUTH_BACKENDS)}"
+        )
+    if raw == "api" and legacy_configured:
+        raise ConfigError(
+            "GEO_MCP_AUTH_BACKEND=api conflicts with the legacy "
+            "GEO_MCP_CLIENT_TOKENS/GEO_MCP_CLIENT_TOKENS_FILE config; "
+            "remove the static client-token configuration"
+        )
+    return raw
 
 
 def _load_client_tokens(env: dict[str, str]) -> tuple[ClientCredential, ...]:

@@ -40,10 +40,8 @@ services:
       GEO_MCP_PORT: "8765"
       GEO_MCP_PATH: /mcp
       GEO_MCP_ALLOWED_HOSTS: ${GEO_MCP_READ_ALLOWED_HOSTS:-127.0.0.1:8765}
-      # Hash-only client credentials (see deploy/client-tokens.example.json).
-      GEO_MCP_CLIENT_TOKENS_FILE: /run/secrets/mcp-client-tokens.json
-    volumes:
-      - ./client-tokens.json:/run/secrets/mcp-client-tokens.json:ro
+      # Client tokens are verified dynamically against the Geo API store.
+      GEO_MCP_AUTH_BACKEND: api
     ports:
       - "127.0.0.1:8765:8765"
     networks:
@@ -67,9 +65,8 @@ services:
       GEO_MCP_PORT: "8766"
       GEO_MCP_PATH: /mcp
       GEO_MCP_ALLOWED_HOSTS: ${GEO_MCP_STAGE_ALLOWED_HOSTS:-127.0.0.1:8766}
-      GEO_MCP_CLIENT_TOKENS_FILE: /run/secrets/mcp-client-tokens.json
-    volumes:
-      - ./client-tokens.json:/run/secrets/mcp-client-tokens.json:ro
+      # Client tokens are verified dynamically against the Geo API store.
+      GEO_MCP_AUTH_BACKEND: api
     ports:
       - "127.0.0.1:8766:8766"
     networks:

@@ -118,7 +118,7 @@ def test_unknown_transport_fails_closed():
         load_config(_read_env(GEO_MCP_TRANSPORT="tcp"))
 
 
-def test_http_requires_host_port_hosts_and_client_tokens():
+def test_http_requires_host_port_and_hosts():
     with pytest.raises(ConfigError):
         load_config(_read_env(GEO_MCP_TRANSPORT="http"))
     with pytest.raises(ConfigError):
@@ -127,10 +127,48 @@ def test_http_requires_host_port_hosts_and_client_tokens():
         load_config({**_http_env(), "GEO_MCP_PORT": "not-a-port"})
     with pytest.raises(ConfigError):
         load_config({**_http_env(), "GEO_MCP_ALLOWED_HOSTS": ""})
+
+
+def test_http_defaults_to_api_backend_without_legacy_tokens():
+    env = {k: v for k, v in _http_env().items() if k != "GEO_MCP_CLIENT_TOKENS"}
+    config = load_config(env)
+    assert config.auth_backend == "api"
+    assert config.client_tokens == ()
+
+
+def test_legacy_tokens_infer_static_backend():
+    config = load_config(_http_env())
+    assert config.auth_backend == "static"
+
+
+def test_explicit_static_backend():
+    config = load_config({**_http_env(), "GEO_MCP_AUTH_BACKEND": " STATIC "})
+    assert config.auth_backend == "static"
+    assert len(config.client_tokens) == 1
+
+
+def test_explicit_api_with_legacy_tokens_fails():
     with pytest.raises(ConfigError):
-        load_config(
-            {k: v for k, v in _http_env().items() if k != "GEO_MCP_CLIENT_TOKENS"}
-        )
+        load_config({**_http_env(), "GEO_MCP_AUTH_BACKEND": "api"})
+
+
+def test_explicit_static_without_tokens_fails():
+    env = {k: v for k, v in _http_env().items() if k != "GEO_MCP_CLIENT_TOKENS"}
+    with pytest.raises(ConfigError):
+        load_config({**env, "GEO_MCP_AUTH_BACKEND": "static"})
+
+
+def test_unknown_auth_backend_fails():
+    with pytest.raises(ConfigError):
+        load_config({**_http_env(), "GEO_MCP_AUTH_BACKEND": "ldap"})
+
+
+def test_api_backend_does_not_require_client_tokens_file():
+    env = {k: v for k, v in _http_env().items() if k != "GEO_MCP_CLIENT_TOKENS"}
+    env["GEO_MCP_AUTH_BACKEND"] = "api"
+    config = load_config(env)
+    assert config.auth_backend == "api"
+    assert config.client_tokens == ()
 
 
 def test_http_config_parses_credentials_and_scope():
