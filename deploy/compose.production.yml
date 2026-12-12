@@ -1,0 +1,34 @@
+name: geo-osiris-mcp
+
+services:
+  geo-osiris-mcp-read:
+    image: ghcr.io/osviel91/geo-osiris-mcp@sha256:bd4f920cce6991ca6b4f00b1f5b73ddd19976c0c2a2fec68cb99039c57ee4fe4
+    platform: linux/amd64
+    restart: unless-stopped
+    command: ["python", "-m", "geo_osiris_mcp.server"]
+    environment:
+      GEO_API_URL: http://osiris-geo-api:8000
+      GEO_READ_TOKEN: ${GEO_READ_TOKEN:?GEO_READ_TOKEN is required}
+      GEO_HUB_MCP_MODE: read
+      GEO_MCP_TRANSPORT: http
+      GEO_MCP_HOST: 0.0.0.0
+      GEO_MCP_PORT: "8765"
+      GEO_MCP_PATH: /mcp
+      GEO_MCP_ALLOWED_HOSTS: 192.168.31.144:8765
+      GEO_MCP_AUTH_BACKEND: api
+    ports:
+      - "192.168.31.144:8765:8765"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - geo-osiris-internal
+
+networks:
+  geo-osiris-internal:
+    external: true
+    name: geo-osiris-internal
