@@ -27,8 +27,15 @@ services:
       - ALL
     networks:
       - geo-osiris-internal
+      - geo-osiris-mcp-lan
 
 networks:
   geo-osiris-internal:
     external: true
     name: geo-osiris-internal
+  geo-osiris-mcp-lan:
+    driver: bridge
+    internal: false
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+    name: geo-osiris-mcp-lan
