@@ -7,7 +7,7 @@ all stay there. This server only validates agent input, translates it into Geo
 Hub requests, and returns compact results.
 
 **Phase 6D scope:** one image supports either local stdio or authenticated
-Streamable HTTP. Read mode exposes 14 read tools; staging adds 8 controlled
+Streamable HTTP. Read mode exposes 14 read tools; staging adds 6 proposal-only
 staging tools, including `request_import_publication`. Neither mode exposes
 approve, publish, commit, archive, delete, cancel, or source sync.
 
@@ -134,32 +134,33 @@ anything. Ambiguous or missing coordinates return `null` with an explanation.
 
 ## Docker deployment
 
-`deploy/compose.yml` retains the idle `geo-osiris-mcp` stdio container and adds
-two server-fixed HTTP services for staging validation:
+`deploy/compose.yml` is for local/staging validation. It defines a trusted stdio
+development shim plus separate HTTP read and staging services bound to loopback
+ports `127.0.0.1:8765` and `127.0.0.1:8766`.
 
-- `geo-osiris-mcp-read`: read mode, `GEO_READ_TOKEN` only,
-  `127.0.0.1:8765/mcp`.
-- `geo-osiris-mcp-stage`: staging mode, `GEO_STAGE_TOKEN` only,
-  `127.0.0.1:8766/mcp`.
+Portainer uses separate GitOps manifests:
 
-Both HTTP services use the `api` client-auth backend (`GEO_MCP_AUTH_BACKEND=api`)
-and carry no local client-token file: each presented token is hashed and
-verified against the Geo API credential store, which the admin keeps up to date.
-The two backend credentials (each with `geo.read`) stay isolated per service.
-Clients cannot choose the mode, and neither service receives approval,
-publication, admin, database, Docker-socket, or host-filesystem credentials.
-The stdio container is a trusted local-development compatibility shim and holds
-both read and stage backend credentials so its separately launched process can
-select the matching credential. Do not deploy that shim in production.
+- `deploy/compose.production.yml` runs the read-only service on
+  `192.168.31.144:8765`; it receives only `GEO_READ_TOKEN`.
+- `deploy/compose.staging.yml` runs the proposal-only staging service on
+  `192.168.31.144:8766`; it receives only `GEO_STAGE_TOKEN`.
+
+Both production services use the immutable GHCR image digest in their manifest,
+`GEO_MCP_AUTH_BACKEND=api`, the external `geo-osiris-internal` network, and a
+dedicated LAN bridge with IP masquerading disabled. They bind only to the
+private interface and keep a read-only root filesystem, drop all capabilities,
+and set `no-new-privileges`. The staging manifest is a separate Portainer Git
+stack; its `GEO_STAGE_TOKEN` is a server-side Geo API credential with
+`geo.read` + `geo.stage`. The one-time MCP client credential belongs only in the
+Hermes profile as the `Authorization: Bearer` secret, never in the container or
+Git.
+
+For local Compose validation, supply backend tokens via an ignored env file and
+run:
 
 ```sh
 docker compose -f deploy/compose.yml --env-file <env-file> up -d --build
 ```
-
-The staging services use `GEO_API_URL=http://geo-api:8000` on the external
-`osiris-staging_osiris-staging` Docker network. Production must use immutable
-GHCR digests, bind ports only to the private LAN/VPN interface, and place host
-firewall rules in front of those ports. Do not use Nginx Proxy Manager for MCP.
 
 ## Hermes integration
 
