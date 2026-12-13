@@ -4,7 +4,6 @@ from typing import Any
 
 from geo_osiris_mcp.client import GeoHubClient
 from geo_osiris_mcp.config import Config
-from geo_osiris_mcp.errors import GeoHubError
 from geo_osiris_mcp.security import (
     require_staging,
     validate_choice,
@@ -118,40 +117,6 @@ def register_staging(mcp, client: GeoHubClient, config: Config) -> None:
             )
         )
 
-    @mcp.tool
-    @require_staging(config.mode)
-    def patch_feature(
-        feature_id: str,
-        geometry: dict | None = None,
-        properties: dict | None = None,
-        external_id: str | None = None,
-        status: str | None = None,
-        source_type: str | None = None,
-        source_name: str | None = None,
-        source_url: str | None = None,
-        source_record_id: str | None = None,
-    ) -> dict:
-        """Partially update a feature. Only supplied fields are sent.
-
-        Geo Hub semantics apply: `properties` is a top-level merge and a `null`
-        property value removes that key. `status` may only be draft or stale;
-        omitting it leaves the status unchanged.
-        """
-        return guard(
-            lambda: _patch_feature(
-                client,
-                feature_id,
-                geometry,
-                properties,
-                external_id,
-                status,
-                source_type,
-                source_name,
-                source_url,
-                source_record_id,
-            )
-        )
-
 
 def _create_feature(
     client: GeoHubClient,
@@ -191,49 +156,6 @@ def _create_feature(
         )
     created = client.post(f"/api/v1/admin/layers/{layer_uuid}/features", json_body=body)
     return _feature_evidence(client, created["id"])
-
-
-def _patch_feature(
-    client: GeoHubClient,
-    feature_id: str,
-    geometry: dict | None,
-    properties: dict | None,
-    external_id: str | None,
-    status: str | None,
-    source_type: str | None,
-    source_name: str | None,
-    source_url: str | None,
-    source_record_id: str | None,
-) -> dict:
-    feature_uuid = validate_uuid(feature_id, "feature_id")
-    body: dict[str, Any] = {}
-    if geometry is not None:
-        body["geometry"] = validate_geometry(geometry)
-    if properties is not None:
-        body["properties"] = validate_mapping(properties, "properties")
-    if external_id is not None:
-        body["external_id"] = validate_optional_text(
-            external_id, "external_id", max_length=200
-        )
-    if status is not None:
-        body["status"] = validate_publishable_status(status, STAGING_STATUSES)
-    if source_type is not None:
-        body["source_type"] = validate_choice(source_type, SOURCE_TYPES, "source_type")
-    if source_name is not None:
-        body["source_name"] = validate_optional_text(
-            source_name, "source_name", max_length=200
-        )
-    if source_url is not None:
-        body["source_url"] = source_url
-    if source_record_id is not None:
-        body["source_record_id"] = validate_optional_text(
-            source_record_id, "source_record_id", max_length=200
-        )
-    if not body:
-        raise GeoHubError("invalid_input", detail="no fields to patch")
-
-    client.patch(f"/api/v1/admin/features/{feature_uuid}", json_body=body)
-    return _feature_evidence(client, feature_uuid)
 
 
 def _feature_evidence(client: GeoHubClient, feature_id: str) -> dict:

@@ -24,16 +24,14 @@ NEW_LAYER_DETAIL = dict(
     slug="example-layer",
     name="Example layer",
     mode="managed",
-    enabled=True,
+    enabled=False,
     revision=0,
     data_updated_at=None,
 )
 
 STAGING_TOOLS = {
-    "create_managed_layer",
-    "update_layer",
+    "propose_managed_layer",
     "create_feature",
-    "patch_feature",
 }
 
 
@@ -58,10 +56,10 @@ def test_staging_tools_present_in_staging_mode():
     assert STAGING_TOOLS.issubset(names)
 
 
-# --- create_managed_layer ---------------------------------------------------
+# --- propose_managed_layer ---------------------------------------------------
 
 
-def test_create_managed_layer_forces_managed():
+def test_propose_managed_layer_forces_disabled_managed_layer():
     client = RoutingClient(
         routes={LAYER_PATH: NEW_LAYER_DETAIL},
         write_routes={
@@ -73,7 +71,7 @@ def test_create_managed_layer_forces_managed():
             }
         },
     )
-    out = staging_tools(client)["create_managed_layer"](
+    out = staging_tools(client)["propose_managed_layer"](
         name="Example layer",
         slug="example-layer",
         category="custom",
@@ -83,8 +81,9 @@ def test_create_managed_layer_forces_managed():
     assert (method, path) == ("POST", CREATE_LAYER)
     assert body["mode"] == "managed"
     assert body["geometry_types"] == ["Point"]
-    assert body["enabled"] is True
+    assert body["enabled"] is False
     assert out["mode"] == "managed"
+    assert out["enabled"] is False
     assert out["id"] == LAYER_ID
     assert set(out) == {
         "id",
@@ -97,93 +96,39 @@ def test_create_managed_layer_forces_managed():
     }
 
 
-def test_create_managed_layer_cannot_accept_external_mode():
+def test_propose_managed_layer_cannot_choose_mode_or_enable_layer():
     client = RoutingClient()
-    tool = staging_tools(client)["create_managed_layer"]
+    tool = staging_tools(client)["propose_managed_layer"]
     assert "mode" not in inspect.signature(tool).parameters
+    assert "enabled" not in inspect.signature(tool).parameters
 
 
-def test_create_managed_layer_rejects_bad_slug_before_http():
+def test_propose_managed_layer_rejects_bad_slug_before_http():
     client = RoutingClient()
     with pytest.raises(ToolError) as exc:
-        staging_tools(client)["create_managed_layer"](name="x", slug="Bad Slug")
+        staging_tools(client)["propose_managed_layer"](name="x", slug="Bad Slug")
     assert payload(exc)["code"] == "invalid_input"
     assert client.write_calls == []
 
 
-def test_create_managed_layer_rejects_empty_geometry_types():
+def test_propose_managed_layer_rejects_empty_geometry_types():
     client = RoutingClient()
     with pytest.raises(ToolError):
-        staging_tools(client)["create_managed_layer"](
+        staging_tools(client)["propose_managed_layer"](
             name="x", slug="ok-slug", geometry_types=[]
         )
     assert client.write_calls == []
 
 
-def test_create_managed_layer_sends_metadata_under_backend_key():
+def test_propose_managed_layer_sends_metadata_under_backend_key():
     client = RoutingClient(
         routes={LAYER_PATH: NEW_LAYER_DETAIL},
         write_routes={("POST", CREATE_LAYER): {"id": LAYER_ID, "mode": "managed"}},
     )
-    staging_tools(client)["create_managed_layer"](
+    staging_tools(client)["propose_managed_layer"](
         name="x", slug="ok-slug", metadata={"owner": "hermes"}
     )
     assert client.write_calls[-1][2]["metadata_"] == {"owner": "hermes"}
-
-
-# --- update_layer -----------------------------------------------------------
-
-
-def test_update_layer_sends_only_supplied_fields():
-    detail = dict(LAYER, name="Renamed")
-    client = RoutingClient(
-        routes={LAYER_PATH: detail},
-        write_routes={
-            ("PATCH", LAYER_PATH): {
-                "id": LAYER_ID,
-                "slug": "radio",
-                "name": "Renamed",
-                "mode": "managed",
-            }
-        },
-    )
-    out = staging_tools(client)["update_layer"](LAYER_ID, name="Renamed")
-    assert client.write_calls[-1][2] == {"name": "Renamed"}
-    assert out["name"] == "Renamed"
-    assert out["metadata"] == LAYER["metadata_"]
-
-
-def test_update_layer_metadata_uses_backend_key_and_replaces():
-    client = RoutingClient(
-        routes={LAYER_PATH: LAYER},
-        write_routes={("PATCH", LAYER_PATH): {"id": LAYER_ID, "mode": "managed"}},
-    )
-    staging_tools(client)["update_layer"](LAYER_ID, metadata={"a": 1})
-    assert client.write_calls[-1][2] == {"metadata_": {"a": 1}}
-
-
-def test_update_layer_style_is_replacement_not_merge():
-    client = RoutingClient(
-        routes={LAYER_PATH: LAYER},
-        write_routes={("PATCH", LAYER_PATH): {"id": LAYER_ID, "mode": "managed"}},
-    )
-    staging_tools(client)["update_layer"](LAYER_ID, style={"label_property": "name"})
-    assert client.write_calls[-1][2] == {"style": {"label_property": "name"}}
-
-
-def test_update_layer_rejects_empty_patch():
-    client = RoutingClient()
-    with pytest.raises(ToolError) as exc:
-        staging_tools(client)["update_layer"](LAYER_ID)
-    assert payload(exc)["code"] == "invalid_input"
-    assert client.write_calls == []
-
-
-def test_update_layer_rejects_bad_uuid():
-    client = RoutingClient()
-    with pytest.raises(ToolError):
-        staging_tools(client)["update_layer"]("bad", name="x")
-    assert client.write_calls == []
 
 
 # --- create_feature ---------------------------------------------------------
@@ -289,83 +234,6 @@ def test_create_feature_rejects_unknown_source_type():
     assert client.write_calls == []
 
 
-# --- patch_feature ----------------------------------------------------------
-
-
-def _patch_feature_client():
-    return RoutingClient(
-        routes={FEATURE_PATH: FEATURE},
-        write_routes={
-            ("PATCH", FEATURE_PATH): {
-                "id": FEATURE_ID,
-                "layer_id": LAYER_ID,
-                "status": "draft",
-            }
-        },
-    )
-
-
-def test_patch_feature_sends_partial_body_only():
-    client = _patch_feature_client()
-    staging_tools(client)["patch_feature"](FEATURE_ID, properties={"value": 14.0})
-    assert client.write_calls[-1][2] == {"properties": {"value": 14.0}}
-
-
-def test_patch_feature_omits_status_when_not_supplied():
-    client = _patch_feature_client()
-    staging_tools(client)["patch_feature"](FEATURE_ID, properties={"value": 1})
-    assert "status" not in client.write_calls[-1][2]
-
-
-@pytest.mark.parametrize("status", ["draft", "stale"])
-def test_patch_feature_allows_draft_and_stale(status):
-    client = _patch_feature_client()
-    staging_tools(client)["patch_feature"](FEATURE_ID, status=status)
-    assert client.write_calls[-1][2] == {"status": status}
-
-
-@pytest.mark.parametrize("bad", ["published", "archived"])
-def test_patch_feature_rejects_publication_before_http(bad):
-    client = _patch_feature_client()
-    with pytest.raises(ToolError) as exc:
-        staging_tools(client)["patch_feature"](FEATURE_ID, status=bad)
-    assert payload(exc)["code"] == "publication_blocked"
-    assert client.write_calls == []
-
-
-def test_patch_feature_passes_null_property_removal():
-    client = _patch_feature_client()
-    staging_tools(client)["patch_feature"](FEATURE_ID, properties={"name": None})
-    assert client.write_calls[-1][2] == {"properties": {"name": None}}
-
-
-def test_patch_feature_rejects_empty_patch():
-    client = _patch_feature_client()
-    with pytest.raises(ToolError) as exc:
-        staging_tools(client)["patch_feature"](FEATURE_ID)
-    assert payload(exc)["code"] == "invalid_input"
-    assert client.write_calls == []
-
-
-def test_patch_feature_rejects_bad_uuid():
-    client = _patch_feature_client()
-    with pytest.raises(ToolError):
-        staging_tools(client)["patch_feature"]("bad", properties={"a": 1})
-    assert client.write_calls == []
-
-
-def test_patch_feature_does_not_send_provenance():
-    client = _patch_feature_client()
-    staging_tools(client)["patch_feature"](
-        FEATURE_ID, source_type="agent", source_name="hermes"
-    )
-    body = client.write_calls[-1][2]
-    assert body == {"source_type": "agent", "source_name": "hermes"}
-
-
-# --- external layer errors --------------------------------------------------
-
-
 def test_create_feature_external_layer_error_preserved():
     def reject(body):
         raise GeoHubError("not_found", status=404, detail="Managed layer not found")
@@ -384,14 +252,6 @@ def test_create_feature_external_layer_error_preserved():
     assert result["detail"] == "Managed layer not found"
 
 
-def test_patch_feature_external_restriction_preserved():
-    def reject(body):
-        raise GeoHubError("not_found", status=404, detail="Managed layer not found")
-
-    client = RoutingClient(
-        routes={},
-        write_routes={("PATCH", FEATURE_PATH): reject},
-    )
-    with pytest.raises(ToolError) as exc:
-        staging_tools(client)["patch_feature"](FEATURE_ID, properties={"a": 1})
-    assert payload(exc)["code"] == "not_found"
+def test_staging_tools_cannot_mutate_existing_layer_or_feature():
+    names = set(staging_tools(RoutingClient()))
+    assert names.isdisjoint({"create_managed_layer", "update_layer", "patch_feature"})
