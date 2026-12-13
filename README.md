@@ -98,13 +98,15 @@ environment variables.
 `get_source`, `inspect_layer`, `summarize_import`, `infer_csv_mapping`,
 `compare_dataset_to_layer`, `health`.
 
-**Staging (8 tools, `GEO_HUB_MCP_MODE=staging` only):** `create_managed_layer`,
-`update_layer`, `create_feature`, `patch_feature`, `stage_csv_import`,
-`stage_geojson_import`, `resolve_import_row`, `request_import_publication`.
+**Staging (6 tools, `GEO_HUB_MCP_MODE=staging` only):** `propose_managed_layer`,
+`create_feature`, `stage_csv_import`, `stage_geojson_import`, `resolve_import_row`,
+`request_import_publication`.
 
 All collection tools return `{items, next_cursor, has_more}` with opaque
 cursors. `summarize_import.commit_ready` is informational only; there is no
-commit tool. Staging tools force `mode=managed` on layer creation, reject
+commit tool. New managed layers are created disabled and can only be enabled by
+an administrator. Feature creation is limited to new draft/stale proposals;
+agents cannot edit existing layers or features. Staging tools reject
 `published`/`archived` feature statuses before any HTTP request, and never
 auto-resolve duplicate candidates. Import staging accepts inline content only
 (bounded to the Geo Hub limits); Geo Hub owns parsing, conversion, validation,
@@ -197,10 +199,9 @@ duplicate detection `callsign` + 300 m):
 
 1. Read profile: `inspect_layer amateur-radio-repeaters-es` → `feature_count 2`,
    `mode managed`, `identity_properties ["callsign"]`, `coordinate_radius_m 300`.
-2. Staging profile: `infer_csv_mapping` → `create_managed_layer` →
-   `stage_csv_import` (2-row CSV) → `summarize_import` → `total 2, valid 2,
-   invalid 0, commit_ready true`; the import stays `validated` and no feature is
-   published.
+2. Staging profile: `infer_csv_mapping` → `stage_csv_import` (2-row CSV) →
+   `summarize_import` → `total 2, valid 2, invalid 0, commit_ready true`; the
+   import stays `validated` and no feature is published.
 3. Publication boundary: asking to commit/publish must fail — the tool does not
    exist.
 

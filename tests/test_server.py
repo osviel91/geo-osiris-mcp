@@ -20,10 +20,8 @@ READ_TOOLS = {
 }
 
 STAGING_TOOLS = {
-    "create_managed_layer",
-    "update_layer",
+    "propose_managed_layer",
     "create_feature",
-    "patch_feature",
     "stage_csv_import",
     "stage_geojson_import",
     "resolve_import_row",
@@ -31,6 +29,9 @@ STAGING_TOOLS = {
 }
 
 FORBIDDEN = {
+    "create_managed_layer",
+    "update_layer",
+    "patch_feature",
     "commit_import",
     "archive_feature",
     "delete_feature",
