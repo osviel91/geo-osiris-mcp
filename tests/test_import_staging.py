@@ -16,6 +16,7 @@ IMPORT_TOOLS = {
     "stage_geojson_import",
     "resolve_import_row",
     "request_import_publication",
+    "request_import_batch_publication",
 }
 
 ADMIN_IMPORT = {
@@ -425,5 +426,99 @@ def test_request_publication_calls_no_approve_or_commit_endpoint():
     )
     paths = [path for _, path, _ in client.write_calls]
     assert paths == [APPROVAL_REQUEST_PATH]
+    assert all("/commit" not in path for path in paths)
+    assert all(not path.endswith("/approval") for path in paths)
+
+
+# --- request_import_batch_publication ---------------------------------------
+
+BATCH_ID = "66666666-6666-6666-6666-666666666666"
+SECOND_IMPORT_ID = "77777777-7777-7777-7777-777777777777"
+BATCH_APPROVAL_REQUEST_PATH = "/api/v1/admin/import-batches/approval-request"
+BATCH_APPROVAL_RESPONSE = {
+    "id": BATCH_ID,
+    "state": "pending",
+    "requested_status": "draft",
+    "fingerprint": "b" * 64,
+    "requested_at": "2026-09-14T00:00:00Z",
+    "expires_at": "2026-09-14T01:00:00Z",
+    "items": [
+        {
+            "import_id": IMPORT_ID,
+            "fingerprint": "a" * 64,
+            "row_count": 245,
+            "layer_slug": "radio",
+        },
+        {
+            "import_id": SECOND_IMPORT_ID,
+            "fingerprint": "c" * 64,
+            "row_count": 12,
+            "layer_slug": "radio-dmr",
+        },
+    ],
+}
+
+
+def batch_publication_client():
+    return RoutingClient(
+        write_routes={
+            ("POST", BATCH_APPROVAL_REQUEST_PATH): BATCH_APPROVAL_RESPONSE,
+        }
+    )
+
+
+def test_request_batch_publication_posts_explicit_manifest_and_compacts():
+    client = batch_publication_client()
+    out = staging_tools(client)["request_import_batch_publication"](
+        import_ids=[IMPORT_ID, SECOND_IMPORT_ID], status="draft"
+    )
+    method, path, body = client.write_calls[-1]
+    assert (method, path) == ("POST", BATCH_APPROVAL_REQUEST_PATH)
+    assert body == {"import_ids": [IMPORT_ID, SECOND_IMPORT_ID], "status": "draft"}
+    assert out["batch_id"] == BATCH_ID
+    assert out["state"] == "pending"
+    assert out["requested_status"] == "draft"
+    assert out["item_count"] == 2
+    assert len(out["items"]) == 2
+    assert "properties" not in out["items"][0]
+    assert "content" not in out
+
+
+@pytest.mark.parametrize(
+    "import_ids",
+    [
+        [],
+        [IMPORT_ID, IMPORT_ID],
+        ["bad-uuid"],
+        [f"00000000-0000-0000-0000-{index:012d}" for index in range(1, 22)],
+    ],
+)
+def test_request_batch_publication_rejects_invalid_manifest_before_http(import_ids):
+    client = RoutingClient()
+    with pytest.raises(ToolError) as exc:
+        staging_tools(client)["request_import_batch_publication"](
+            import_ids=import_ids, status="draft"
+        )
+    assert payload(exc)["code"] == "invalid_input"
+    assert client.write_calls == []
+
+
+def test_request_batch_publication_rejects_unknown_status_before_http():
+    client = RoutingClient()
+    with pytest.raises(ToolError) as exc:
+        staging_tools(client)["request_import_batch_publication"](
+            import_ids=[IMPORT_ID], status="approved"
+        )
+    assert payload(exc)["code"] == "invalid_input"
+    assert client.write_calls == []
+
+
+def test_request_batch_publication_never_approves_or_commits():
+    client = batch_publication_client()
+    staging_tools(client)["request_import_batch_publication"](
+        import_ids=[IMPORT_ID], status="draft"
+    )
+    paths = [path for _, path, _ in client.write_calls]
+    assert paths == [BATCH_APPROVAL_REQUEST_PATH]
     assert all("/commit" not in path for path in paths)
     assert all(not path.endswith("/approval") for path in paths)
