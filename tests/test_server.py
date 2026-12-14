@@ -26,6 +26,7 @@ STAGING_TOOLS = {
     "stage_geojson_import",
     "resolve_import_row",
     "request_import_publication",
+    "request_import_batch_publication",
 }
 
 FORBIDDEN = {

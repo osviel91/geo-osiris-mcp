@@ -25,6 +25,7 @@ PUBLICATION_STATUSES = {"draft", "published"}
 
 MAX_CONTENT_CHARS = 5_000_000
 MAX_IMPORT_ROWS = 10_000
+MAX_BATCH_IMPORTS = 20
 MAX_FILENAME_CHARS = 255
 MAX_SOURCE_NAME_CHARS = 200
 
@@ -218,6 +219,19 @@ def register_staging(mcp, client: GeoHubClient, config: Config) -> None:
         """
         return guard(lambda: _request_import_publication(client, import_id, status))
 
+    @mcp.tool
+    @require_staging(config.mode)
+    def request_import_batch_publication(import_ids: list[str], status: str) -> dict:
+        """Request one human approval for an explicit batch of imports.
+
+        This only creates a pending approval request. A human must approve it
+        in Geo Admin and a human must separately invoke the isolated publisher.
+        This tool cannot approve, commit, or enable any layer.
+        """
+        return guard(
+            lambda: _request_import_batch_publication(client, import_ids, status)
+        )
+
 
 def _stage_csv_import(
     client: GeoHubClient,
@@ -301,6 +315,60 @@ def _request_import_publication(
         "requested_at": data.get("requested_at"),
         "expires_at": data.get("expires_at"),
         "requested_status": data.get("requested_status"),
+    }
+
+
+def _request_import_batch_publication(
+    client: GeoHubClient, import_ids: list[str], status: str
+) -> dict:
+    if not isinstance(import_ids, list) or not import_ids:
+        raise GeoHubError("invalid_input", detail="import_ids must be a non-empty list")
+    if len(import_ids) > MAX_BATCH_IMPORTS:
+        raise GeoHubError(
+            "invalid_input",
+            detail=f"import_ids may contain at most {MAX_BATCH_IMPORTS} imports",
+        )
+    validated_ids = [
+        validate_uuid(import_id, f"import_ids[{index}]")
+        for index, import_id in enumerate(import_ids)
+    ]
+    if len(set(validated_ids)) != len(validated_ids):
+        raise GeoHubError("invalid_input", detail="import_ids must be unique")
+    requested_status = validate_choice(status, PUBLICATION_STATUSES, "status")
+    if requested_status is None:
+        raise GeoHubError("invalid_input", detail="status is required")
+    data = client.post(
+        "/api/v1/admin/import-batches/approval-request",
+        json_body={"import_ids": validated_ids, "status": requested_status},
+    )
+    items = data.get("items")
+    if not isinstance(items, list):
+        items = []
+    item_fields = (
+        "import_id",
+        "fingerprint",
+        "layer_id",
+        "layer_slug",
+        "layer_name",
+        "filename",
+        "row_count",
+        "invalid_count",
+        "candidate_count",
+        "unresolved_candidate_count",
+    )
+    return {
+        "batch_id": data.get("id"),
+        "state": data.get("state"),
+        "requested_status": data.get("requested_status"),
+        "fingerprint": data.get("fingerprint"),
+        "requested_at": data.get("requested_at"),
+        "expires_at": data.get("expires_at"),
+        "item_count": len(items) if items else len(validated_ids),
+        "items": [
+            {field: item.get(field) for field in item_fields}
+            for item in items
+            if isinstance(item, dict)
+        ],
     }
 
 
