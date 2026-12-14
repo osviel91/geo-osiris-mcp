@@ -2,7 +2,7 @@ name: geo-osiris-mcp-staging
 
 services:
   geo-osiris-mcp-stage:
-    image: ghcr.io/osviel91/geo-osiris-mcp@sha256:57f52dcbeeb819feb55156fe13840a593a721bcf7323d4a68d5ece35e1113a69
+    image: ghcr.io/osviel91/geo-osiris-mcp@sha256:6180e49d8ed1a0efde9525b5d1edad6a9d1383f1e974ed5d0f05b832a3629c94
     platform: linux/amd64
     restart: unless-stopped
     command: ["python", "-m", "geo_osiris_mcp.server"]
