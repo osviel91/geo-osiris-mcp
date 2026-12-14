@@ -27,9 +27,6 @@ STAGING_TOOLS = {
     "resolve_import_row",
     "request_import_publication",
     "request_import_batch_publication",
-    "validate_external_geojson_source",
-    "create_external_geojson_source",
-    "sync_external_source",
 }
 
 FORBIDDEN = {
